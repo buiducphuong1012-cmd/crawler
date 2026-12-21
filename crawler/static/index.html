@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phim3D Crawler</title>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#070c0e;--bg2:#0e171b;--card:#142126;--line:#1f3036;--ink:#f3eff7;--mute:#9fb0b4;--acc:#2ed3a3;--on:#03140f;--gold:#f0c75e;--red:#ff6b81;--cream:#f3ecdf}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Be Vietnam Pro",system-ui,sans-serif}
+header{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:14px 24px;border-bottom:1px solid var(--line);background:var(--bg2);position:sticky;top:0;z-index:5}
+.logo{font-weight:900;font-size:20px}.logo b{background:var(--acc);color:var(--on);border-radius:6px;padding:0 6px;margin-left:4px}
+.logo span{color:var(--mute);font-weight:500;font-size:15px;margin-left:8px}
+.st{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+.chip{font-size:12px;font-weight:600;padding:3px 9px;border-radius:6px;background:#ffffff12;border:1px solid #ffffff1c;white-space:nowrap}
+.chip.g{color:var(--acc);border-color:#2ed3a344;background:#2ed3a314}.chip.y{color:var(--gold);border-color:#f0c75e44;background:#f0c75e14}.chip.r{color:var(--red);border-color:#ff6b8144;background:#ff6b8114}
+main{max-width:1240px;margin:0 auto;padding:24px;display:grid;grid-template-columns:minmax(0,420px) minmax(0,1fr);gap:24px;align-items:start}
+@media(max-width:960px){main{grid-template-columns:minmax(0,1fr);padding:16px}}
+section{background:var(--bg2);border:1px solid var(--line);border-radius:16px;padding:18px}
+section+section{margin-top:18px}
+h2{font-size:17px;margin:0 0 12px;display:flex;align-items:center;gap:8px}
+h2 i{font-style:normal;width:24px;height:24px;border-radius:50%;background:var(--acc);color:var(--on);display:grid;place-items:center;font-size:13px}
+label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
+input,select,textarea{width:100%;font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+textarea{min-height:130px;resize:vertical;font-size:14px}
+input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px}
+button{font:inherit;font-weight:700;height:44px;padding:0 18px;border-radius:22px;border:0;cursor:pointer;background:var(--acc);color:var(--on)}
+button.o{background:#ffffff10;border:1px solid #ffffff1c;color:var(--ink)}
+button.sm{height:34px;padding:0 12px;font-size:13px}
+button:disabled{opacity:.5;cursor:default}
+.list{max-height:260px;overflow-y:auto;display:grid;gap:6px;margin-top:10px}
+.mv{display:flex;gap:10px;align-items:center;text-align:left;width:100%;height:auto;padding:8px 10px;border-radius:10px;background:var(--card);color:var(--ink);font-weight:500;border:1px solid transparent}
+.mv.on{border-color:var(--acc);background:#2ed3a314}
+.mv img,.mv .ph{width:34px;height:50px;border-radius:5px;object-fit:cover;background:#ffffff14;flex:none}
+.mv small{display:block;color:var(--mute);font-size:12px}
+.sel{margin-top:12px;padding:10px 12px;border-radius:10px;background:#2ed3a314;border:1px solid #2ed3a344;font-size:14px}
+.days{display:flex;flex-wrap:wrap;gap:6px}.days label{margin:0;display:flex;gap:4px;align-items:center;color:var(--ink);background:var(--card);padding:6px 10px;border-radius:8px;cursor:pointer}
+.days input{width:auto}
+.hint{color:var(--mute);font-size:13px;margin:8px 0 0}
+.acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;align-items:center}
+.jobs{display:grid;gap:10px}
+.job{background:var(--card);border-radius:12px;padding:12px 14px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:center}
+.job b{font-size:15px}.job .u{color:var(--mute);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar{grid-column:1/-1;height:6px;border-radius:3px;background:#ffffff14;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc);transition:width .4s}
+.job .err{grid-column:1/-1;color:var(--red);font-size:13px}
+.job .ok{grid-column:1/-1;font-size:13px;overflow-wrap:anywhere}.job .ok a{color:var(--acc)}
+.filters{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.filters button.on{background:var(--cream);color:#16130e;border-color:var(--cream)}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--cream);color:#16130e;padding:12px 18px;border-radius:12px;font-weight:600;opacity:0;transition:.25s;pointer-events:none;z-index:9;max-width:90vw}
+#toast.show{opacity:1}
+.empty{color:var(--mute);text-align:center;padding:30px 0}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header><div class="logo">Phim<b>3D</b><span>Crawler</span></div><div class="st" id="st"></div></header>
+<main>
+<div>
+  <section>
+    <h2><i>1</i>Chọn phim</h2>
+    <input id="q" type="search" placeholder="Tìm phim theo tên (không dấu cũng được)" aria-label="Tìm phim">
+    <div class="list" id="movies"></div>
+    <div class="sel" id="sel" hidden></div>
+    <div class="acts"><button class="o sm" id="newBtn" type="button">+ Phim mới</button></div>
+    <form id="nf" hidden>
+      <label for="t">Tên phim</label><input id="t" required maxlength="200">
+      <label for="ot">Tên gốc</label><input id="ot" maxlength="200">
+      <div class="row">
+        <div><label for="ty">Loại</label><select id="ty"><option value="bo">Phim bộ</option><option value="le">Phim lẻ</option><option value="3d">Phim 3D</option><option value="hh">Hoạt hình</option></select></div>
+        <div><label for="yr">Năm</label><input id="yr" type="number" min="1900" max="2100"></div>
+        <div><label for="ql">Chất lượng</label><select id="ql"><option>HD</option><option>4K</option><option>3D</option><option>SD</option></select></div>
+      </div>
+      <label for="gn">Thể loại (cách nhau dấu phẩy)</label><input id="gn" placeholder="Tiên hiệp, Hành động">
+      <label for="ds">Mô tả</label><textarea id="ds" style="min-height:80px" maxlength="3000"></textarea>
+      <label for="pu">Link poster (để trống sẽ lấy ảnh đại diện của video đầu tiên)</label><input id="pu" maxlength="500">
+      <label>Lịch chiếu</label><div class="days" id="days"></div>
+      <div class="acts"><button>Tạo phim</button><button class="o" type="button" id="nfCancel">Huỷ</button></div>
+    </form>
+  </section>
+  <section>
+    <h2><i>2</i>Dán link video</h2>
+    <form id="jf">
+      <label for="urls">Mỗi dòng 1 link (Facebook, hoặc trang khác yt-dlp hỗ trợ)</label>
+      <textarea id="urls" required placeholder="https://www.facebook.com/watch/?v=...&#10;https://www.facebook.com/.../videos/..."></textarea>
+      <div class="row">
+        <div><label for="ss">Phần</label><input id="ss" type="number" min="1" value="1"></div>
+        <div><label for="ep">Bắt đầu từ tập</label><input id="ep" type="number" min="1" value="1"></div>
+        <div><label for="sb">Phụ đề</label><select id="sb"><option value="vietsub">Vietsub</option><option value="thuyetminh">Thuyết minh</option></select></div>
+      </div>
+      <p class="hint" id="plan">Chọn phim ở bước 1 trước.</p>
+      <div class="acts"><button id="go" disabled>Thêm vào hàng chờ</button></div>
+    </form>
+  </section>
+</div>
+<section>
+  <h2>Hàng chờ tải</h2>
+  <div class="filters" id="filters"></div>
+  <div class="jobs" id="jobs"><p class="empty">Đang tải...</p></div>
+</section>
+</main>
+<div id="toast" role="status"></div>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const TYPES={bo:"Phim bộ",le:"Phim lẻ","3d":"Phim 3D",hh:"Hoạt hình"};
+const ST={queued:["Đang chờ",""],downloading:["Đang tải","y"],uploading:["Đang upload","y"],done:["Xong","g"],failed:["Lỗi","r"],cancelled:["Đã huỷ",""]};
+const DAYS=["T2","T3","T4","T5","T6","T7","CN"];
+let movies=[],cur=null,filter="all",tt;
+const toast=m=>{const e=$("toast");e.textContent=m;e.classList.add("show");clearTimeout(tt);tt=setTimeout(()=>e.classList.remove("show"),2600)};
+async function call(url,opt={}){
+  const r=await fetch(location.origin+url,{credentials:"same-origin",headers:{"Content-Type":"application/json"},...opt});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok){const d=j.detail;throw new Error(Array.isArray(d)?d.map(x=>x.msg).join("; "):d||r.statusText)}
+  return j;
+}
+$("days").innerHTML=DAYS.map((d,i)=>`<label><input type="checkbox" value="${i}">${d}</label>`).join("");
+$("yr").value=new Date().getFullYear();
+
+async function loadStatus(){
+  try{const s=await call("/api/status");const j=s.jobs||{};
+    $("st").innerHTML=(s.db_error?`<span class="chip r">${esc(s.db_error)}</span>`:"")+(s.hf_ready?`<span class="chip g">HF: ${esc(s.bucket)}</span>`:`<span class="chip r">Chưa cấu hình HF_TOKEN / HF_BUCKET</span>`)+
+      `<span class="chip ${s.cookies?"g":""}">${s.cookies?"Có cookies":"Không có cookies"}</span>`+
+      `<span class="chip">${s.workers} luồng tải</span>`+(j.queued?`<span class="chip">${j.queued} đang chờ</span>`:"")+(j.failed?`<span class="chip r">${j.failed} lỗi</span>`:"");
+  }catch(e){$("st").innerHTML=`<span class="chip r">${esc(e.message)}</span>`}
+}
+async function loadMovies(){
+  const r=await call("/api/movies?q="+encodeURIComponent($("q").value));movies=r.items;
+  if(cur)cur=movies.find(m=>m.id===cur.id)||cur;
+  $("movies").innerHTML=movies.length?movies.map(m=>`<button type="button" class="mv ${cur&&cur.id===m.id?"on":""}" data-id="${m.id}">${m.poster_url?`<img src="${esc(m.poster_url)}" alt="">`:'<span class="ph"></span>'}<span><b>${esc(m.title)}</b><small>#${m.id} · ${TYPES[m.type]||""} · ${m.year||""} · ${m.seasons.length} phần · ${m.seasons.reduce((a,s)=>a+s.episodes.length,0)} tập${m.seasons.some(s=>s.episodes.length)?"":" · chưa hiện trên web"}</small></span></button>`).join(""):'<p class="empty">Không có phim. Bấm "+ Phim mới".</p>';
+}
+function pick(m){
+  cur=m;document.querySelectorAll(".mv").forEach(b=>b.classList.toggle("on",+b.dataset.id===m.id));
+  const last=m.seasons[m.seasons.length-1];
+  $("ss").value=last?last.number:1;
+  $("ep").value=last?Math.max(0,...last.episodes)+1:1;
+  $("sel").hidden=false;
+  $("sel").innerHTML=`Đã chọn <b>${esc(m.title)}</b>`+(m.seasons.length?`<br><small>${m.seasons.map(s=>`Phần ${s.number}: ${s.episodes.length} tập${s.episodes.length?` (tới tập ${Math.max(...s.episodes)})`:""}`).join(" · ")}</small>`:"<br><small>Chưa có tập nào. Phim sẽ hiện trên web khi tập đầu tiên tải xong.</small>");
+  $("go").disabled=false;plan();
+}
+function plan(){
+  if(!cur)return;
+  const n=$("urls").value.split("\n").filter(x=>x.trim()).length,s=+$("ss").value||1,e=+$("ep").value||1;
+  const have=(cur.seasons.find(x=>x.number===s)||{episodes:[]}).episodes;
+  const over=Array.from({length:n},(_,i)=>e+i).filter(x=>have.includes(x));
+  $("plan").innerHTML=n?`Sẽ tạo ${n} job: Phần ${s}, tập ${e}${n>1?" đến "+(e+n-1):""}.`+(over.length?` <b style="color:var(--gold)">Tập ${over.join(", ")} đã có, video cũ sẽ bị thay.</b>`:""):"Dán ít nhất 1 link.";
+}
+$("movies").addEventListener("click",e=>{const b=e.target.closest(".mv");if(b)pick(movies.find(m=>m.id===+b.dataset.id))});
+let qt;$("q").addEventListener("input",()=>{clearTimeout(qt);qt=setTimeout(loadMovies,250)});
+["urls","ss","ep"].forEach(i=>$(i).addEventListener("input",plan));
+$("newBtn").onclick=()=>{$("nf").hidden=!$("nf").hidden;if(!$("nf").hidden)$("t").focus()};
+$("nfCancel").onclick=()=>{$("nf").hidden=true};
+$("nf").addEventListener("submit",async e=>{
+  e.preventDefault();
+  const body={title:$("t").value.trim(),origin_title:$("ot").value.trim(),type:$("ty").value,year:+$("yr").value,quality:$("ql").value,
+    genres:$("gn").value.split(",").map(x=>x.trim()).filter(Boolean),description:$("ds").value.trim(),poster_url:$("pu").value.trim(),
+    schedule_days:[...$("days").querySelectorAll("input:checked")].map(x=>+x.value)};
+  try{const m=await call("/api/movies",{method:"POST",body:JSON.stringify(body)});toast("Đã tạo phim #"+m.id);$("nf").reset();$("yr").value=new Date().getFullYear();$("nf").hidden=true;$("q").value="";await loadMovies();pick(movies.find(x=>x.id===m.id)||{...m,seasons:[]})}
+  catch(err){toast("Lỗi: "+err.message)}
+});
+$("jf").addEventListener("submit",async e=>{
+  e.preventDefault();if(!cur)return;
+  const urls=$("urls").value.split("\n").map(x=>x.trim()).filter(Boolean);
+  $("go").disabled=true;
+  try{const r=await call("/api/jobs",{method:"POST",body:JSON.stringify({movie_id:cur.id,season:+$("ss").value,start_episode:+$("ep").value,urls,sub:$("sb").value})});
+    toast(`Đã thêm ${r.created} link vào hàng chờ`);$("urls").value="";$("ep").value=+$("ep").value+urls.length;plan();loadJobs();loadStatus()}
+  catch(err){toast("Lỗi: "+err.message)}
+  $("go").disabled=false;
+});
+const FL=[["all","Tất cả"],["active","Đang chạy"],["failed","Lỗi"],["done","Xong"]];
+function drawFilters(){$("filters").innerHTML=FL.map(([k,l])=>`<button type="button" class="o sm ${filter===k?"on":""}" data-f="${k}">${l}</button>`).join("")}
+$("filters").addEventListener("click",e=>{const b=e.target.closest("[data-f]");if(b){filter=b.dataset.f;drawFilters();loadJobs()}});
+async function loadJobs(){
+  try{
+    const r=await call("/api/jobs?limit=200");
+    const list=r.items.filter(j=>filter==="all"||(filter==="active"?["queued","downloading","uploading"].includes(j.status):j.status===filter));
+    $("jobs").innerHTML=list.length?list.map(j=>{const [l,c]=ST[j.status]||[j.status,""];
+      return `<div class="job"><div><b>${esc(j.movie_title)} · Phần ${j.season} · Tập ${j.episode}</b><div class="u">${esc(j.source_title||j.url)}</div></div>
+      <div style="display:flex;gap:6px;align-items:center"><span class="chip ${c}">${l}</span>${["failed","cancelled"].includes(j.status)?`<button type="button" class="o sm" data-r="${j.id}">Thử lại</button>`:""}${j.status==="queued"?`<button type="button" class="o sm" data-c="${j.id}">Huỷ</button>`:""}</div>
+      ${["downloading","uploading"].includes(j.status)?`<div class="bar"><i style="width:${j.progress||0}%"></i></div><div class="u" style="grid-column:1/-1">${esc(j.phase)}</div>`:""}
+      ${j.status==="done"&&j.phase&&j.phase!=="Xong"?`<div class="u" style="grid-column:1/-1">${esc(j.phase)}</div>`:""}
+      ${j.error?`<div class="err">${esc(j.error)}</div>`:""}${j.video_url?`<div class="ok"><a href="${esc(j.video_url)}" target="_blank" rel="noopener">${esc(j.video_url)}</a></div>`:""}</div>`}).join(""):'<p class="empty">Chưa có job nào.</p>';
+  }catch(e){$("jobs").innerHTML=`<p class="empty">${esc(e.message)}</p>`}
+}
+$("jobs").addEventListener("click",async e=>{
+  const r=e.target.closest("[data-r]"),c=e.target.closest("[data-c]");
+  try{if(r){await call(`/api/jobs/${r.dataset.r}/retry`,{method:"POST"});toast("Đã đưa lại vào hàng chờ")}
+    if(c){await call(`/api/jobs/${c.dataset.c}/cancel`,{method:"POST"});toast("Đã huỷ")}
+    if(r||c){loadJobs();loadStatus()}}catch(err){toast("Lỗi: "+err.message)}
+});
+drawFilters();loadStatus();loadMovies();loadJobs();
+setInterval(()=>{if(!document.hidden){loadJobs();loadStatus()}},2500);
+setInterval(()=>{if(!document.hidden&&!$("q").value)loadMovies().then(()=>{if(cur)plan()})},15000);
+}
+</script>
+</body>
+</html>

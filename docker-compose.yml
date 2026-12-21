@@ -1,0 +1,21 @@
+# Crawler Phim3D.   docker compose up -d --build   ->  http://<server>:3001
+# MongoDB: dùng chung với web phim (Atlas, hoặc MongoDB local do repo phim3d-web chạy, xem .env.example).
+services:
+  crawler:
+    build: .
+    image: phim3d-crawler
+    env_file: .env
+    environment:
+      PORT: "3001"
+      DOWNLOAD_DIR: /work
+    ports:
+      - "3001:3001"
+    volumes:
+      - crawler_work:/work
+      - ./secrets:/secrets:ro   # cookies.txt cho video Facebook riêng tư
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+volumes:
+  crawler_work:

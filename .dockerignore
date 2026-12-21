@@ -1,0 +1,10 @@
+.env
+.git
+.venv
+**/__pycache__
+**/*.pyc
+downloads
+secrets
+*.bat
+*.md
+docs
