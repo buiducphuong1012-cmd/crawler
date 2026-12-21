@@ -26,10 +26,19 @@ class Settings(BaseSettings):
 
     # Tải video
     download_dir: str = str(ROOT / "downloads")
-    workers: int = 1
+    workers: int = 1  # số job tải cùng lúc. Nên để 1: mỗi job cần RAM + ổ đĩa gấp ~2 lần dung lượng video
     max_height: int = 1080
     ytdlp_cookies: str = ""  # đường dẫn cookies.txt (cần cho video Facebook riêng tư / nhóm kín)
-    keep_local: bool = False  # giữ file sau khi upload (để kiểm tra)
+    keep_local: bool = False  # giữ file sau khi upload thành công (chỉ để kiểm tra, tốn ổ đĩa)
+    fragment_threads: int = 2  # số luồng tải song song của yt-dlp (nhiều hơn = nhanh hơn nhưng tốn RAM)
+
+    # Ổ đĩa
+    min_free_gb: float = 3  # còn ít hơn số GB này thì không bắt đầu tải (job báo lỗi, bấm Thử lại sau khi dọn ổ)
+    # Upload lỗi thì giữ file đã tải để Thử lại chỉ cần upload lại (không tải lại).
+    # Quá số giờ này mà chưa thử lại thì tự xoá. 0 = không giữ, xoá ngay khi lỗi.
+    failed_keep_hours: float = 24
+    # Cache tạm của thư viện upload Hugging Face (xet). Vượt quá số MB này thì xoá sau mỗi lần upload.
+    hf_cache_max_mb: int = 512
 
 
 settings = Settings()

@@ -8,13 +8,31 @@ services:
     environment:
       PORT: "3001"
       DOWNLOAD_DIR: /work
+      # Cache của thư viện upload Hugging Face nằm trong volume (không làm phình container), tự dọn khi quá lớn
+      HF_XET_CACHE: /work/.hf-xet
+      # Giới hạn số luồng upload song song để đỡ tốn RAM (bỏ dòng này nếu muốn upload nhanh hơn)
+      HF_XET_FIXED_UPLOAD_CONCURRENCY: "4"
+    # Giới hạn RAM của container (đổi bằng CRAWLER_MEM_LIMIT trong .env, vd 1g, 3g).
+    # Hết RAM thì Docker tự khởi động lại crawler, job dở dang tự chạy lại; máy không bị treo.
+    mem_limit: ${CRAWLER_MEM_LIMIT:-2g}
+    memswap_limit: ${CRAWLER_MEM_LIMIT:-2g}
     ports:
       - "3001:3001"
     volumes:
       - crawler_work:/work
+      # Windows + Docker Desktop: nên thay dòng trên bằng thư mục thật trên ổ còn trống nhiều, vd:
+      #   - D:/phim3d-work:/work
+      # File tải tạm khi đó nằm thẳng trên ổ D, xoá là trả lại chỗ ngay (ổ ảo WSL không phình ra)
+      # và crawler đo đúng dung lượng trống thật của ổ.
       - ./secrets:/secrets:ro   # cookies.txt cho video Facebook riêng tư
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    # Log Docker không giới hạn sẽ lớn dần theo thời gian: giữ tối đa 3 file x 10 MB
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     restart: unless-stopped
 
 volumes:
