@@ -88,8 +88,12 @@ def process(job: dict):
                 res = download(job["url"], work, progress)
             _update(jid, downloaded={"title": res["title"], "duration": res["duration"], "at": now()})
         _update(jid, status="uploading", progress=100, phase="Đang upload lên Hugging Face", source_title=res["title"])
+        # Đọc lại: trong lúc tải, trang admin có thể đã đổi số tập (job được đổi theo) hoặc xoá phim
+        job, movie = db().jobs.find_one({"_id": jid}) or job, movies.get_movie(job["movie_id"])
+        if not movie:
+            raise ValueError("Phim của job này không còn trong database")
         base = f"{settings.hf_prefix}/{movie['id']}-{movie['slug']}"
-        remote = f"{base}/phan-{job['season']}/tap-{job['episode']}.mp4"
+        remote = movies.hf_path_for(movie, base, job["season"], job["episode"], jid)
         files = [(res["path"], remote)]
         if res["thumbnail"] and not movie.get("poster_url"):
             files.append((res["thumbnail"], f"{base}/poster.jpg"))

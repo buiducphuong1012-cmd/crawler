@@ -74,7 +74,10 @@ def set_episode(movie_id: int, season: int, episode: dict) -> bool:
         if s is None:
             s = {"number": season, "release_date": date.today().isoformat(), "episodes": []}
             seasons.append(s)
-        is_new = all(e["number"] != episode["number"] for e in s.get("episodes", []))
+        old = next((e for e in s.get("episodes", []) if e["number"] == episode["number"]), None)
+        is_new = old is None
+        if old:  # tải lại tập đã có: giữ tên và trạng thái tạm ẩn mà trang admin đã đặt
+            episode = {**episode, **{k: old[k] for k in ("name", "hidden") if k in old}}
         eps = [e for e in s.get("episodes", []) if e["number"] != episode["number"]] + [episode]
         s["episodes"] = sorted(eps, key=lambda e: e["number"])
         seasons.sort(key=lambda x: x["number"])
@@ -83,6 +86,15 @@ def set_episode(movie_id: int, season: int, episode: dict) -> bool:
         if r.modified_count:
             return is_new
     raise RuntimeError("Không ghi được tập vào MongoDB (bị ghi đồng thời quá nhiều lần)")
+
+
+def hf_path_for(movie: dict, base: str, season: int, episode: int, job_id) -> str:
+    """Đường dẫn trên Hugging Face cho tập sắp upload. Trang admin đổi số tập thì file cũ vẫn mang số cũ, nên
+    nếu đường dẫn bình thường đang là video của một tập khác thì dùng tên khác, không ghi đè."""
+    path = f"{base}/phan-{season}/tap-{episode}.mp4"
+    taken = any(e.get("hf_path") == path and (s["number"], e["number"]) != (season, episode)
+                for s in movie.get("seasons", []) for e in s.get("episodes", []))
+    return f"{base}/phan-{season}/tap-{episode}-{job_id}.mp4" if taken else path
 
 
 def set_poster_if_missing(movie_id: int, url: str) -> None:

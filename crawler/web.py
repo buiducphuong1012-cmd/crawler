@@ -186,7 +186,9 @@ def _oid(job_id: str) -> ObjectId:
 
 @api.post("/api/jobs/{job_id}/retry")
 def retry(job_id: str):
-    j = db().jobs.find_one({"_id": _oid(job_id)}, {"downloaded": 1})
+    j = db().jobs.find_one({"_id": _oid(job_id)}, {"downloaded": 1, "conflict": 1})
+    if j and j.get("conflict"):  # admin đã đổi một tập khác sang đúng số tập của job này, thử lại sẽ thay mất tập đó
+        raise HTTPException(409, j["conflict"])
     has_file = bool(j and j.get("downloaded") and (worker.work_dir(j["_id"]) / "video.mp4").is_file())
     r = db().jobs.update_one({"_id": _oid(job_id), "status": {"$in": ["failed", "cancelled"]}},
                              {"$set": {"status": "queued", "progress": 0, "error": "",
