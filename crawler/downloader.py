@@ -50,6 +50,10 @@ def _estimate_gb(info: dict) -> float:
     return total / 1024 ** 3
 
 
+class Paused(Exception):
+    """Người dùng bấm tạm dừng: dừng tải, giữ file .part để lần sau tải tiếp."""
+
+
 def friendly_error(e: Exception) -> str:
     msg = str(e)
     low = msg.lower()
@@ -62,7 +66,9 @@ def friendly_error(e: Exception) -> str:
 def download(url: str, workdir: Path, on_progress: Callable[[float, str], None]) -> dict:
     """Trả về {path, title, duration, thumbnail}. on_progress(phần trăm 0-100, mô tả).
     Ổ đĩa cần chỗ cho phần hình + phần tiếng + file ghép (khoảng 2 lần dung lượng video); phần hình và tiếng
-    bị xoá ngay sau khi ghép, nên khi xong chỉ còn lại 1 file video.mp4 (và ảnh thumbnail)."""
+    bị xoá ngay sau khi ghép, nên khi xong chỉ còn lại 1 file video.mp4 (và ảnh thumbnail).
+    on_progress có thể raise Paused để dừng giữa chừng; gọi lại download() với cùng workdir sẽ tải tiếp
+    từ phần đã có (yt-dlp giữ file .part)."""
     workdir.mkdir(parents=True, exist_ok=True)
     check_disk(workdir)
 
@@ -90,6 +96,7 @@ def download(url: str, workdir: Path, on_progress: Callable[[float, str], None])
         "concurrent_fragment_downloads": max(1, settings.fragment_threads),
         "keepvideo": False,  # xoá file hình / tiếng riêng sau khi ghép
         "progress_hooks": [hook],
+        "continuedl": True,  # tải tiếp file .part khi chạy lại sau tạm dừng
     }
     if settings.ytdlp_cookies and Path(settings.ytdlp_cookies).is_file():
         opts["cookiefile"] = settings.ytdlp_cookies
@@ -99,10 +106,13 @@ def download(url: str, workdir: Path, on_progress: Callable[[float, str], None])
         size = _estimate_gb(info)
         if size:
             # phần hình + tiếng + file ghép tồn tại cùng lúc trong lúc ghép: cần ~2 lần dung lượng
-            check_disk(workdir, size * 2)
+            # (phần đã tải từ lần trước đã nằm sẵn trên ổ nên trừ ra)
+            have = sum(f.stat().st_size for f in workdir.iterdir() if f.is_file()) / 1024 ** 3
+            check_disk(workdir, max(0, size * 2 - have))
         info = ydl.process_ie_result(info, download=True)
+    # stem == "source": bỏ qua phần hình / tiếng riêng (source.f137.mp4) còn sót từ lần tải dở trước
     src = next((p for p in workdir.glob("source.*")
-                if p.suffix.lower() not in (".jpg", ".part", ".ytdl", ".webp", ".png", ".temp")), None)
+                if p.stem == "source" and p.suffix.lower() not in (".jpg", ".part", ".ytdl", ".webp", ".png", ".temp")), None)
     if not src:
         raise RuntimeError("Tải xong nhưng không thấy file video")
 

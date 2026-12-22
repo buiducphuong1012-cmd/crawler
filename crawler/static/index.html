@@ -97,6 +97,7 @@ button:disabled{opacity:.5;cursor:default}
 <section>
   <h2>Hàng chờ tải</h2>
   <div class="filters" id="filters"></div>
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0"><button type="button" class="o sm" id="qbtn">⏸ Tạm dừng hàng chờ</button><span class="u" id="qnote" hidden>Hàng chờ đang tạm dừng: job mới không được bắt đầu (job đang tải vẫn chạy tiếp, bấm Tạm dừng ở job đó nếu muốn dừng).</span></div>
   <div class="jobs" id="jobs"><p class="empty">Đang tải...</p></div>
 </section>
 </main>
@@ -106,7 +107,7 @@ button:disabled{opacity:.5;cursor:default}
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const TYPES={bo:"Phim bộ",le:"Phim lẻ","3d":"Phim 3D",hh:"Hoạt hình"};
-const ST={queued:["Đang chờ",""],downloading:["Đang tải","y"],uploading:["Đang upload","y"],done:["Xong","g"],failed:["Lỗi","r"],cancelled:["Đã huỷ",""]};
+const ST={queued:["Đang chờ",""],downloading:["Đang tải","y"],uploading:["Đang upload","y"],done:["Xong","g"],failed:["Lỗi","r"],cancelled:["Đã huỷ",""],paused:["Tạm dừng","y"]};
 const DAYS=["T2","T3","T4","T5","T6","T7","CN"];
 let movies=[],cur=null,filter="all",tt;
 const toast=m=>{const e=$("toast");e.textContent=m;e.classList.add("show");clearTimeout(tt);tt=setTimeout(()=>e.classList.remove("show"),2600)};
@@ -123,7 +124,9 @@ async function loadStatus(){
   try{const s=await call("/api/status");const j=s.jobs||{};
     $("st").innerHTML=(s.db_error?`<span class="chip r">${esc(s.db_error)}</span>`:"")+(s.hf_ready?`<span class="chip g">HF: ${esc(s.bucket)}</span>`:`<span class="chip r">Chưa cấu hình HF_TOKEN / HF_BUCKET</span>`)+
       `<span class="chip ${s.cookies?"g":""}">${s.cookies?"Có cookies":"Không có cookies"}</span>`+
-      `<span class="chip">${s.workers} luồng tải</span>`+(j.queued?`<span class="chip">${j.queued} đang chờ</span>`:"")+(j.failed?`<span class="chip r">${j.failed} lỗi</span>`:"");
+      `<span class="chip">${s.workers} luồng tải</span>`+(j.queued?`<span class="chip">${j.queued} đang chờ</span>`:"")+(j.paused?`<span class="chip y">${j.paused} tạm dừng</span>`:"")+(j.failed?`<span class="chip r">${j.failed} lỗi</span>`:"");
+    qPaused=!!s.queue_paused;$("qbtn").textContent=qPaused?"▶ Chạy lại hàng chờ":"⏸ Tạm dừng hàng chờ";$("qbtn").classList.toggle("on",qPaused);
+    $("qnote").hidden=!qPaused;
   }catch(e){$("st").innerHTML=`<span class="chip r">${esc(e.message)}</span>`}
 }
 async function loadMovies(){
@@ -169,7 +172,9 @@ $("jf").addEventListener("submit",async e=>{
   catch(err){toast("Lỗi: "+err.message)}
   $("go").disabled=false;
 });
-const FL=[["all","Tất cả"],["active","Đang chạy"],["failed","Lỗi"],["done","Xong"]];
+const FL=[["all","Tất cả"],["active","Đang chạy"],["paused","Tạm dừng"],["failed","Lỗi"],["done","Xong"]];
+let qPaused=false;
+$("qbtn").addEventListener("click",async()=>{try{await call("/api/queue",{method:"POST",body:JSON.stringify({paused:!qPaused})});toast(qPaused?"Hàng chờ chạy lại":"Đã tạm dừng hàng chờ: không nhận job mới");loadStatus()}catch(err){toast("Lỗi: "+err.message)}});
 function drawFilters(){$("filters").innerHTML=FL.map(([k,l])=>`<button type="button" class="o sm ${filter===k?"on":""}" data-f="${k}">${l}</button>`).join("")}
 $("filters").addEventListener("click",e=>{const b=e.target.closest("[data-f]");if(b){filter=b.dataset.f;drawFilters();loadJobs()}});
 async function loadJobs(){
@@ -178,17 +183,19 @@ async function loadJobs(){
     const list=r.items.filter(j=>filter==="all"||(filter==="active"?["queued","downloading","uploading"].includes(j.status):j.status===filter));
     $("jobs").innerHTML=list.length?list.map(j=>{const [l,c]=ST[j.status]||[j.status,""];
       return `<div class="job"><div><b>${esc(j.movie_title)} · Phần ${j.season} · Tập ${j.episode}</b><div class="u">${esc(j.source_title||j.url)}</div></div>
-      <div style="display:flex;gap:6px;align-items:center"><span class="chip ${c}">${l}</span>${["failed","cancelled"].includes(j.status)?`<button type="button" class="o sm" data-r="${j.id}">Thử lại</button>`:""}${j.status==="queued"?`<button type="button" class="o sm" data-c="${j.id}">Huỷ</button>`:""}</div>
-      ${["downloading","uploading"].includes(j.status)?`<div class="bar"><i style="width:${j.progress||0}%"></i></div><div class="u" style="grid-column:1/-1">${esc(j.phase)}</div>`:""}
+      <div style="display:flex;gap:6px;align-items:center"><span class="chip ${c}">${l}</span>${j.has_file&&j.status==="failed"?`<span class="chip g" title="Video đã tải xong và còn trên máy, Thử lại chỉ cần upload lại">Đã có file</span>`:""}${["failed","cancelled"].includes(j.status)?`<button type="button" class="o sm" data-r="${j.id}">${j.has_file?"Upload lại":"Thử lại"}</button>`:""}${["queued","downloading"].includes(j.status)&&!j.pause_requested?`<button type="button" class="o sm" data-p="${j.id}">⏸ Tạm dừng</button>`:""}${j.status==="paused"?`<button type="button" class="o sm" data-s="${j.id}">▶ Tiếp tục</button>`:""}${["queued","paused"].includes(j.status)?`<button type="button" class="o sm" data-c="${j.id}">Huỷ</button>`:""}</div>
+      ${["downloading","uploading","paused"].includes(j.status)?`<div class="bar"><i style="width:${j.progress||0}%"></i></div><div class="u" style="grid-column:1/-1">${esc(j.phase)}</div>`:""}
       ${j.status==="done"&&j.phase&&j.phase!=="Xong"?`<div class="u" style="grid-column:1/-1">${esc(j.phase)}</div>`:""}
       ${j.error?`<div class="err">${esc(j.error)}</div>`:""}${j.video_url?`<div class="ok"><a href="${esc(j.video_url)}" target="_blank" rel="noopener">${esc(j.video_url)}</a></div>`:""}</div>`}).join(""):'<p class="empty">Chưa có job nào.</p>';
   }catch(e){$("jobs").innerHTML=`<p class="empty">${esc(e.message)}</p>`}
 }
 $("jobs").addEventListener("click",async e=>{
-  const r=e.target.closest("[data-r]"),c=e.target.closest("[data-c]");
-  try{if(r){await call(`/api/jobs/${r.dataset.r}/retry`,{method:"POST"});toast("Đã đưa lại vào hàng chờ")}
+  const r=e.target.closest("[data-r]"),c=e.target.closest("[data-c]"),p=e.target.closest("[data-p]"),sm=e.target.closest("[data-s]");
+  try{if(r){const x=await call(`/api/jobs/${r.dataset.r}/retry`,{method:"POST"});toast(x.upload_only?"Đã đưa lại vào hàng chờ, chỉ upload lại (không tải lại)":"Đã đưa lại vào hàng chờ")}
     if(c){await call(`/api/jobs/${c.dataset.c}/cancel`,{method:"POST"});toast("Đã huỷ")}
-    if(r||c){loadJobs();loadStatus()}}catch(err){toast("Lỗi: "+err.message)}
+    if(p){const x=await call(`/api/jobs/${p.dataset.p}/pause`,{method:"POST"});toast(x.status==="pausing"?"Đang tạm dừng, phần đã tải được giữ lại":"Đã tạm dừng")}
+    if(sm){await call(`/api/jobs/${sm.dataset.s}/resume`,{method:"POST"});toast("Sẽ tải tiếp từ phần đã tải")}
+    if(r||c||p||sm){loadJobs();loadStatus()}}catch(err){toast("Lỗi: "+err.message)}
 });
 drawFilters();loadStatus();loadMovies();loadJobs();
 setInterval(()=>{if(!document.hidden){loadJobs();loadStatus()}},2500);

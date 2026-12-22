@@ -46,13 +46,12 @@ Crawler đã được chỉnh để tốn ít tài nguyên nhất:
 
 - Mỗi lần chỉ chạy 1 job (`WORKERS=1`). yt-dlp tải 2 luồng (`FRAGMENT_THREADS`).
 - Trước khi tải, crawler ước lượng dung lượng video và kiểm tra ổ đĩa: cần trống khoảng 2 lần dung lượng video cộng
-  `MIN_FREE_GB` (mặc định 3 GB). Không đủ thì xoá file đang giữ của job lỗi, vẫn không đủ thì job báo lỗi
+  `MIN_FREE_GB` (mặc định 3 GB). Không đủ thì xoá file đang giữ của job lỗi (không xoá của job tạm dừng), vẫn không đủ thì job báo lỗi
   "Ổ đĩa chỉ còn ... GB" (dọn ổ rồi bấm **Thử lại**).
 - yt-dlp ghép hình + tiếng thẳng ra MP4 phát được trên web, xoá phần hình và tiếng riêng ngay sau khi ghép, không
   chép thêm bản nào nữa. File tạm còn sót (.part, .ytdl, ảnh gốc) bị xoá ngay khi tải xong.
-- Upload xong là xoá file. Lỗi lúc tải thì xoá ngay. Lỗi lúc upload thì giữ video `FAILED_KEEP_HOURS` giờ (mặc
-  định 24) để **Thử lại** chỉ cần upload lại; quá hạn thì tự xoá (kiểm tra 30 phút 1 lần).
-- Khởi động lại crawler thì thư mục tải dở dang của lần chạy trước bị dọn.
+- Upload xong hoặc huỷ job là xoá file. Job lỗi / tạm dừng thì giữ file để làm tiếp, quá `CLEANUP_DAYS` ngày (mặc
+  định 7) không đụng tới thì tự xoá (kiểm tra 30 phút 1 lần). Muốn đỡ tốn ổ đĩa thì giảm số này.
 - Upload lên Hugging Face đọc file từ ổ đĩa theo từng khối, không nạp cả video vào RAM. Cache tạm của thư viện
   upload nằm trong `/work/.hf-xet` và tự xoá khi quá `HF_CACHE_MAX_MB`.
 - Docker: container bị giới hạn RAM `CRAWLER_MEM_LIMIT` (mặc định 2g), log Docker tối đa 30 MB.
@@ -114,7 +113,14 @@ Rồi chạy `wsl --shutdown` trong PowerShell và mở lại Docker Desktop. (`
 4. Mỗi link thành 1 job: tải bằng yt-dlp (ưu tiên H.264/AAC, tối đa `MAX_HEIGHT`), chuyển sang MP4 phát được
    trên web, upload lên `HF_BUCKET` tại `phim/{id}-{ten-phim}/phan-{n}/tap-{n}.mp4` (kèm `poster.jpg` nếu phim chưa có
    poster), rồi ghi `video_url` vào tập trong MongoDB. Web phim hiện tập mới ngay.
-5. Job lỗi có nút **Thử lại**; job đang chờ có nút **Huỷ**. Khởi động lại crawler thì job đang chạy dở tự chạy lại.
+5. Job lỗi có nút **Thử lại**; job đang chờ hoặc tạm dừng có nút **Huỷ**. Khởi động lại crawler thì job đang chạy dở tự chạy lại.
+6. **⏸ Tạm dừng** ở từng job: job đang tải dừng trong vài giây và giữ phần đã tải; bấm **▶ Tiếp tục** để tải tiếp
+   từ chỗ dừng (không tải lại từ đầu). Job đang upload lên HF thì không tạm dừng được.
+7. **⏸ Tạm dừng hàng chờ**: không bắt đầu job mới (job đang tải vẫn chạy tiếp). Bấm lần nữa để chạy lại.
+8. Job lỗi **giữ lại file đã tải** trên máy. Nếu lỗi xảy ra lúc upload (vd mất mạng), job hiện "Đã có file" và nút
+   **Upload lại**: bấm là chỉ upload, không tải lại từ Facebook. Lỗi giữa lúc tải thì Thử lại sẽ tải tiếp phần còn thiếu.
+   File của job lỗi / tạm dừng không ai đụng tới quá `CLEANUP_DAYS` ngày (mặc định 7, trong `.env`) sẽ tự bị xoá;
+   khi đó Thử lại / Tiếp tục sẽ tải lại từ đầu. Ổ sắp đầy thì file của job lỗi có thể bị xoá sớm hơn.
 
 Khi thêm tập mới, crawler tạo thông báo cho các tài khoản web đã bật "Nhận thông báo" phim đó.
 Phim chỉ hiện trên web khi đã có ít nhất 1 tập tải xong.

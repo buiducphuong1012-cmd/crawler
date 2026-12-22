@@ -8,11 +8,12 @@ sửa cấu trúc dữ liệu ở một bên thì cập nhật file này ở c�
 |---|---|---|
 | `movies` | crawler (tạo phim, thêm tập); web (chỉ `views`, `likes`); `seed.py` của web (phim mẫu) | web, crawler |
 | `counters` | crawler, `seed.py` của web | (cấp số `id` cho phim) |
-| `jobs` | crawler | crawler |
+| `jobs`, `crawler_state` | crawler | crawler |
 | `users` | web | web; crawler đọc `follows` để gửi thông báo |
 | `notifications` | crawler (tập mới); web (đánh dấu đã đọc) | web |
 | `history` | web | web |
 | `comments` | web | web |
+| `reports` | web (người xem báo lỗi); trang admin sau này (đổi `status`) | admin |
 
 ## movies
 
@@ -42,8 +43,11 @@ Quy tắc:
 `{_id: "movies", seq: int}`: tăng 1 (`$inc`) mỗi khi tạo phim để lấy `id` mới.
 
 ## jobs (chỉ crawler)
-`{movie_id, season, episode, url, sub, status: queued|downloading|uploading|done|failed|cancelled, progress,
-phase, error, video_url, created_at, started_at, updated_at}`
+`{movie_id, season, episode, url, sub, status: queued|downloading|uploading|paused|done|failed|cancelled, progress,
+phase, error, video_url, pause_requested, created_at, started_at, updated_at}`
+
+## crawler_state (chỉ crawler)
+`{_id: "queue", paused: bool}`: tạm dừng cả hàng chờ (worker không nhận job mới).
 
 ## users (web)
 `{email (unique), name, password_hash (scrypt), saved: [movie_id], liked: [movie_id], follows: [movie_id], created_at}`
@@ -59,3 +63,15 @@ unique `(user_id, movie_id, season, episode)`; giữ tối đa 200 bản ghi m�
 
 ## comments (web)
 `{movie_id, name, content, season, episode, parent_id, role: user|admin, user_id?, created_at}`
+
+## reports (web)
+Báo lỗi từ người xem (nút "Báo lỗi" ở trang chi tiết và trang xem phim), dành cho trang admin sau này.
+`{movie_id, movie_slug, movie_title, season?, episode?, reason, reason_label, note, page_url,
+user_id?: str, user_name?, ip, user_agent, status, created_at, updated_at}`.
+- `season`/`episode` là `null` khi báo lỗi ở trang chi tiết (lỗi của cả phim).
+- `reason`: `video` (Video không phát), `wrong_episode` (Sai tập / sai phim), `subtitle` (Phụ đề lỗi),
+  `audio` (Âm thanh lỗi), `info` (Sai thông tin phim), `other` (Khác, bắt buộc có `note`).
+- `status`: `new` khi tạo; admin đổi sang `seen`, `fixed` hoặc `rejected` (nhớ cập nhật `updated_at`).
+- Chống spam: mỗi IP khách tối đa 5 lần / 10 phút, tài khoản tối đa 20 lần / 10 phút; cùng người báo
+  trùng lỗi cho cùng tập trong 10 phút chỉ ghi 1 lần.
+Index: `(status, created_at)`, `(movie_id, created_at)`, `(ip, created_at)`, `(user_id, created_at)`.

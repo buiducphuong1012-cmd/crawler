@@ -2,5 +2,5 @@ fastapi>=0.115
 uvicorn[standard]>=0.32
 pymongo>=4.13
 pydantic-settings>=2.6
-yt-dlp[default]>=2026.12.12
+yt-dlp[default,deno]>=2026.12.12
 huggingface_hub>=2.8

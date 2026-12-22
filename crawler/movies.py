@@ -9,7 +9,9 @@ Một phim (collection `movies`):
 """
 from datetime import date, datetime, timezone
 
-from .db import db, next_id
+from pymongo.errors import DuplicateKeyError
+
+from .db import db, next_id, sync_counter
 from .text import search_text, slugify
 
 
@@ -27,7 +29,7 @@ def list_movies(q: str = "", limit: int = 50) -> list[dict]:
     return out
 
 
-def create_movie(data: dict) -> dict:
+def _insert_movie(data: dict) -> dict:
     now = datetime.now(timezone.utc)
     mid = next_id()
     slug = slugify(data.get("slug") or data["title"]) or f"phim-{mid}"
@@ -41,6 +43,20 @@ def create_movie(data: dict) -> dict:
     db().movies.insert_one(doc)
     doc.pop("_id", None)
     return doc
+
+
+def create_movie(data: dict) -> dict:
+    """Thêm phim mới. Nếu id hoặc slug vừa bị trùng thì lấy số khác và thử lại."""
+    for attempt in range(5):
+        try:
+            return _insert_movie(data)
+        except DuplicateKeyError as e:
+            key = (e.details or {}).get("keyPattern", {})
+            if attempt == 4 or not ({"id", "slug"} & set(key)):
+                raise
+            if "id" in key:
+                sync_counter()  # bộ đếm thấp hơn id đang có: kéo lên rồi thử lại
+            # trùng slug (2 người thêm cùng lúc): lần sau _insert_movie tự thêm đuôi -id
 
 
 def get_movie(movie_id: int) -> dict | None:

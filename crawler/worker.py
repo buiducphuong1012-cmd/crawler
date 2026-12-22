@@ -13,7 +13,7 @@ from pymongo import ReturnDocument
 from . import hf, movies
 from .config import settings
 from .db import db
-from .downloader import DiskFull, download, friendly_error
+from .downloader import DiskFull, Paused, download, friendly_error
 
 log = logging.getLogger("crawler.worker")
 RUNNING = ("downloading", "uploading")
@@ -27,16 +27,28 @@ def _update(job_id, **fields):
     db().jobs.update_one({"_id": job_id}, {"$set": {**fields, "updated_at": now()}})
 
 
-def _claim():
-    return db().jobs.find_one_and_update(
-        {"status": "queued"},
-        {"$set": {"status": "downloading", "progress": 0, "phase": "Bắt đầu", "started_at": now(), "updated_at": now()},
-         "$inc": {"attempts": 1}},
-        sort=[("created_at", 1)], return_document=ReturnDocument.AFTER)
+def queue_paused() -> bool:
+    s = db().crawler_state.find_one({"_id": "queue"})
+    return bool(s and s.get("paused"))
+
+
+def set_queue_paused(paused: bool):
+    db().crawler_state.update_one({"_id": "queue"}, {"$set": {"paused": paused, "updated_at": now()}}, upsert=True)
 
 
 def work_dir(job_id) -> Path:
     return Path(settings.download_dir) / str(job_id)
+
+
+def _claim():
+    if queue_paused():  # hàng chờ đang tạm dừng: không nhận job mới
+        return None
+    return db().jobs.find_one_and_update(
+        {"status": "queued"},
+        {"$set": {"status": "downloading", "phase": "Bắt đầu", "pause_requested": False,
+                  "started_at": now(), "updated_at": now()},
+         "$inc": {"attempts": 1}},
+        sort=[("created_at", 1)], return_document=ReturnDocument.AFTER)
 
 
 def process(job: dict):
@@ -48,31 +60,33 @@ def process(job: dict):
     last = [0.0]
 
     def progress(pct, phase):
+        # Mỗi giây: ghi tiến độ và xem người dùng có bấm Tạm dừng không
         if time.monotonic() - last[0] > 1:
             last[0] = time.monotonic()
-            _update(jid, progress=round(pct, 1), phase=phase)
+            j = db().jobs.find_one_and_update({"_id": jid}, {"$set": {"progress": round(pct, 1), "phase": phase,
+                                                                       "updated_at": now()}},
+                                              {"pause_requested": 1})
+            if j and j.get("pause_requested"):
+                raise Paused()
 
     video = work / "video.mp4"
-    ok = downloaded = False
+    ok = False
     try:
         d = job.get("downloaded")
         if d and video.is_file():
-            # Lần trước đã tải xong nhưng upload lỗi: chỉ upload lại, không tải lại
+            # Lần trước đã tải xong (upload lỗi / khởi động lại): chỉ cần upload lại
             log.info("Job %s đã có file từ lần trước, chỉ upload lại", jid)
             res = {"path": video, "title": d.get("title", ""), "duration": d.get("duration", 0),
                    "thumbnail": next(iter(work.glob("*.jpg")), None)}
         else:
-            shutil.rmtree(work, ignore_errors=True)  # bỏ file dở dang của lần trước (nếu có)
             try:
                 res = download(job["url"], work, progress)
             except DiskFull:
-                # Thiếu chỗ: xoá file đang giữ cho các job upload lỗi rồi thử thêm 1 lần
+                # Thiếu chỗ: xoá file đang giữ của các job lỗi rồi thử thêm 1 lần
                 if not cleanup(drop_kept=True, skip=jid):
                     raise
-                shutil.rmtree(work, ignore_errors=True)
                 res = download(job["url"], work, progress)
             _update(jid, downloaded={"title": res["title"], "duration": res["duration"], "at": now()})
-        downloaded = True
         _update(jid, status="uploading", progress=100, phase="Đang upload lên Hugging Face", source_title=res["title"])
         base = f"{settings.hf_prefix}/{movie['id']}-{movie['slug']}"
         remote = f"{base}/phan-{job['season']}/tap-{job['episode']}.mp4"
@@ -92,14 +106,16 @@ def process(job: dict):
         _update(jid, status="done", phase="Xong" + (f", đã báo {notified} người theo dõi" if notified else ""),
                 video_url=urls[0], error="", finished_at=now())
         ok = True
+    except Paused:
+        cur = db().jobs.find_one({"_id": jid}, {"progress": 1}) or {}
+        _update(jid, status="paused", pause_requested=False,
+                phase=f"Tạm dừng ở {cur.get('progress', 0):.0f}%, bấm Tiếp tục để tải tiếp")
+        log.info("Job %s tạm dừng", jid)
     finally:
-        # Xong: xoá ngay (trừ khi KEEP_LOCAL=true). Lỗi lúc tải: xoá ngay (Thử lại sẽ tải lại từ đầu).
-        # Lỗi lúc upload: giữ video.mp4 tối đa FAILED_KEEP_HOURS giờ để Thử lại chỉ cần upload lại.
-        keep = settings.keep_local if ok else (downloaded and settings.failed_keep_hours > 0)
-        if not keep:
+        # Xong: xoá ngay (trừ khi KEEP_LOCAL=true). Lỗi / tạm dừng: giữ file (kể cả .part tải dở) để lần sau làm tiếp,
+        # cleanup() dọn sau CLEANUP_DAYS ngày, hoặc sớm hơn khi ổ sắp đầy (chỉ job lỗi).
+        if ok and not settings.keep_local:
             shutil.rmtree(work, ignore_errors=True)
-            if not ok:
-                db().jobs.update_one({"_id": jid}, {"$unset": {"downloaded": ""}})
 
 
 def loop(stop: threading.Event):
@@ -121,16 +137,17 @@ def loop(stop: threading.Event):
             _update(job["_id"], status="failed", error=friendly_error(e), phase="Lỗi")
 
 
-def cleanup(startup: bool = False, drop_kept: bool = False, skip=None) -> int:
+def cleanup(drop_kept: bool = False, skip=None) -> int:
     """Dọn thư mục tải không còn cần:
-    - job đã xong / đã huỷ / không còn trong DB, hoặc job chưa tải xong (file dở dang sau khi tắt máy đột ngột);
-    - file giữ lại của job upload lỗi quá FAILED_KEEP_HOURS giờ.
-    startup=True: lúc khởi động, chưa có job nào chạy nên dọn cả thư mục của job đang chờ.
-    drop_kept=True: ổ đĩa sắp đầy, xoá luôn file đang giữ cho Thử lại. skip: id job không được đụng tới."""
+    - job đã xong / đã huỷ / không còn trong DB: xoá ngay;
+    - job lỗi / tạm dừng: xoá khi quá CLEANUP_DAYS ngày không đụng tới (0 = không tự xoá).
+    Job đang chờ hoặc đang chạy thì không đụng tới.
+    drop_kept=True: ổ đĩa sắp đầy, xoá luôn file đang giữ của job lỗi (vẫn giữ của job tạm dừng).
+    skip: id job không được đụng tới."""
     root = Path(settings.download_dir)
     if not root.is_dir():
         return 0
-    cutoff = time.time() - settings.failed_keep_hours * 3600
+    cutoff = time.time() - settings.cleanup_days * 86400
     removed = 0
     for d in root.iterdir():
         if not d.is_dir():
@@ -141,24 +158,23 @@ def cleanup(startup: bool = False, drop_kept: bool = False, skip=None) -> int:
             continue  # không phải thư mục của job (vd cache)
         if oid == skip:
             continue
-        job = db().jobs.find_one({"_id": oid}, {"status": 1, "downloaded": 1})
+        job = db().jobs.find_one({"_id": oid}, {"status": 1})
         status = job["status"] if job else None
-        if status in RUNNING and not startup:
-            continue  # đang chạy
-        has_video = (d / "video.mp4").is_file() and job and job.get("downloaded")
-        if has_video and status in ("failed", "queued") and settings.failed_keep_hours > 0 and not drop_kept:
-            try:
-                fresh = d.stat().st_mtime > cutoff
-            except OSError:
-                fresh = False
-            if fresh:
-                continue  # giữ cho Thử lại
+        if status == "queued" or status in RUNNING:
+            continue
         if status == "done" and settings.keep_local:
             continue
+        if status in ("failed", "paused") and not (drop_kept and status == "failed"):
+            try:
+                last = max([d.stat().st_mtime] + [f.stat().st_mtime for f in d.iterdir()])
+            except OSError:
+                continue
+            if settings.cleanup_days <= 0 or last > cutoff:
+                continue  # giữ cho Thử lại / Tiếp tục
         shutil.rmtree(d, ignore_errors=True)
         removed += 1
         if job:
-            db().jobs.update_one({"_id": oid}, {"$unset": {"downloaded": ""}})
+            db().jobs.update_one({"_id": oid}, {"$unset": {"downloaded": ""}, "$set": {"files_cleaned_at": now()}})
         log.info("Đã dọn thư mục tải %s", d.name)
     return removed
 
@@ -179,7 +195,7 @@ def start():
     db().jobs.update_many({"status": {"$in": list(RUNNING)}},
                           {"$set": {"status": "queued", "phase": "Chờ chạy lại sau khi khởi động lại"}})
     try:
-        n = cleanup(startup=True)
+        n = cleanup()
         if n:
             log.info("Khởi động: đã dọn %s thư mục tải cũ", n)
         hf.trim_cache()

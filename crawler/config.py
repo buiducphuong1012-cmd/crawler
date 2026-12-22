@@ -34,9 +34,9 @@ class Settings(BaseSettings):
 
     # Ổ đĩa
     min_free_gb: float = 3  # còn ít hơn số GB này thì không bắt đầu tải (job báo lỗi, bấm Thử lại sau khi dọn ổ)
-    # Upload lỗi thì giữ file đã tải để Thử lại chỉ cần upload lại (không tải lại).
-    # Quá số giờ này mà chưa thử lại thì tự xoá. 0 = không giữ, xoá ngay khi lỗi.
-    failed_keep_hours: float = 24
+    # Job lỗi / tạm dừng giữ file đã tải để Thử lại không phải tải lại. Quá số ngày này không động tới thì tự xoá file
+    # (0 = không bao giờ tự xoá). Khi ổ sắp đầy, file của job lỗi bị xoá trước để lấy chỗ.
+    cleanup_days: float = 7
     # Cache tạm của thư viện upload Hugging Face (xet). Vượt quá số MB này thì xoá sau mỗi lần upload.
     hf_cache_max_mb: int = 512
 

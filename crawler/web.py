@@ -4,6 +4,7 @@
 """
 import logging
 import secrets
+import shutil
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -92,7 +93,8 @@ def status():
     counts = {d["_id"]: d["n"] for d in db().jobs.aggregate([{"$group": {"_id": "$status", "n": {"$sum": 1}}}])}
     return {"hf_ready": hf.configured(), "bucket": settings.hf_bucket, "workers": settings.workers,
             "url_example": hf.url_for(f"{settings.hf_prefix}/1-ten-phim/phan-1/tap-1.mp4") if settings.hf_bucket else "",
-            "cookies": bool(settings.ytdlp_cookies and Path(settings.ytdlp_cookies).is_file()), "jobs": counts}
+            "cookies": bool(settings.ytdlp_cookies and Path(settings.ytdlp_cookies).is_file()), "jobs": counts,
+            "queue_paused": worker.queue_paused()}
 
 
 @api.get("/api/movies")
@@ -159,8 +161,12 @@ def create_jobs(body: JobsIn):
 
 
 def _job_out(j: dict) -> dict:
+    # Có sẵn file video trên máy (job lỗi sau khi tải xong): Thử lại chỉ upload lại
+    j["has_file"] = bool(j.get("downloaded")) and j.get("status") != "done" and \
+        (worker.work_dir(j["_id"]) / "video.mp4").is_file()
+    j.pop("downloaded", None)
     j["id"] = str(j.pop("_id"))
-    for k in ("created_at", "updated_at", "started_at", "finished_at"):
+    for k in ("created_at", "updated_at", "started_at", "finished_at", "files_cleaned_at"):
         if isinstance(j.get(k), datetime):
             j[k] = j[k].isoformat()
     return j
@@ -180,21 +186,61 @@ def _oid(job_id: str) -> ObjectId:
 
 @api.post("/api/jobs/{job_id}/retry")
 def retry(job_id: str):
+    j = db().jobs.find_one({"_id": _oid(job_id)}, {"downloaded": 1})
+    has_file = bool(j and j.get("downloaded") and (worker.work_dir(j["_id"]) / "video.mp4").is_file())
     r = db().jobs.update_one({"_id": _oid(job_id), "status": {"$in": ["failed", "cancelled"]}},
-                             {"$set": {"status": "queued", "progress": 0, "phase": "Đang chờ", "error": "",
+                             {"$set": {"status": "queued", "progress": 0, "error": "",
+                                       "phase": "Đang chờ (đã có file, chỉ upload lại)" if has_file else "Đang chờ",
                                        "updated_at": datetime.now(timezone.utc)}})
     if not r.modified_count:
         raise HTTPException(409, "Chỉ thử lại được job lỗi hoặc đã huỷ")
-    return {"ok": True}
+    return {"ok": True, "upload_only": has_file}
 
 
 @api.post("/api/jobs/{job_id}/cancel")
 def cancel(job_id: str):
-    r = db().jobs.update_one({"_id": _oid(job_id), "status": "queued"},
+    oid = _oid(job_id)
+    r = db().jobs.update_one({"_id": oid, "status": {"$in": ["queued", "paused"]}},
                              {"$set": {"status": "cancelled", "phase": "Đã huỷ", "updated_at": datetime.now(timezone.utc)}})
     if not r.modified_count:
-        raise HTTPException(409, "Chỉ huỷ được job đang chờ")
+        raise HTTPException(409, "Chỉ huỷ được job đang chờ hoặc đang tạm dừng")
+    shutil.rmtree(worker.work_dir(oid), ignore_errors=True)  # xoá phần đã tải
+    db().jobs.update_one({"_id": oid}, {"$unset": {"downloaded": ""}})
     return {"ok": True}
+
+
+@api.post("/api/jobs/{job_id}/pause")
+def pause(job_id: str):
+    """Job đang chờ: tạm dừng ngay. Job đang tải: dừng trong vòng vài giây, giữ phần đã tải."""
+    oid, t = _oid(job_id), datetime.now(timezone.utc)
+    if db().jobs.update_one({"_id": oid, "status": "queued"},
+                            {"$set": {"status": "paused", "phase": "Tạm dừng (chưa tải)", "updated_at": t}}).modified_count:
+        return {"ok": True, "status": "paused"}
+    if db().jobs.update_one({"_id": oid, "status": "downloading"},
+                            {"$set": {"pause_requested": True, "phase": "Đang tạm dừng...", "updated_at": t}}).modified_count:
+        return {"ok": True, "status": "pausing"}
+    raise HTTPException(409, "Chỉ tạm dừng được job đang chờ hoặc đang tải (job đang upload thì chờ xong)")
+
+
+@api.post("/api/jobs/{job_id}/resume")
+def resume(job_id: str):
+    r = db().jobs.update_one({"_id": _oid(job_id), "status": "paused"},
+                             {"$set": {"status": "queued", "phase": "Chờ tải tiếp", "updated_at": datetime.now(timezone.utc)}})
+    if not r.modified_count:
+        raise HTTPException(409, "Job này không ở trạng thái tạm dừng")
+    return {"ok": True}
+
+
+class QueueIn(BaseModel):
+    paused: bool
+
+
+@api.post("/api/queue")
+def set_queue(body: QueueIn):
+    """Tạm dừng / chạy lại cả hàng chờ: khi tạm dừng, worker không nhận job mới (job đang tải vẫn chạy tiếp,
+    muốn dừng job đó thì bấm Tạm dừng ở job)."""
+    worker.set_queue_paused(body.paused)
+    return {"ok": True, "paused": body.paused}
 
 
 app.include_router(api)
